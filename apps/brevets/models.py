@@ -27,24 +27,24 @@ class Brevet(models.Model):
 class DemandeBrevet(models.Model):
     STATUT_CHOICES = [('valider', 'valider'), ('non_valider', 'non_valider')]
 
-    id_demande = models.AutoField(primary_key=True)
-    titre = models.TextField()
-    nature = models.CharField(max_length=100)
-    num_depo = models.IntegerField()
-    date_depo = models.DateField()
-    pays_origine = models.CharField(max_length=100)
-    numdemande_CA = models.IntegerField()
-    date_CA = models.DateField()
-    mandataire = models.CharField(max_length=255)
-    date_pouvoir = models.DateField()
+    id_demande        = models.AutoField(primary_key=True)
+    titre             = models.TextField(blank=True, default="")                        # ← optionnel
+    nature            = models.CharField(max_length=100, blank=True, default="")        # ← optionnel
+    num_depo          = models.IntegerField(null=True, blank=True)                      # ← optionnel
+    date_depo         = models.DateField(null=True, blank=True)                         # ← optionnel
+    pays_origine      = models.CharField(max_length=100, blank=True, default="")        # ← optionnel
+    numdemande_CA     = models.IntegerField(null=True, blank=True)                      # ← optionnel
+    date_CA           = models.DateField(null=True, blank=True)                         # ← optionnel
+    mandataire        = models.CharField(max_length=255, blank=True, default="")        # ← optionnel
+    date_pouvoir      = models.DateField(null=True, blank=True)                         # ← optionnel
     prepose_reception = models.CharField(max_length=255, blank=True, default="")
-    lieu_reception = models.CharField(max_length=255, blank=True, default="")
-    date_reception = models.DateField(null=True, blank=True)
-    autre_info = models.TextField(blank=True)
-    statut = models.CharField(max_length=20, choices=STATUT_CHOICES, default='non_valider')
+    lieu_reception    = models.CharField(max_length=255, blank=True, default="")
+    date_reception    = models.DateField(null=True, blank=True)
+    autre_info        = models.TextField(blank=True)
+    statut            = models.CharField(max_length=20, choices=STATUT_CHOICES, default='non_valider')
 
-    id = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, db_column='id', related_name='demandes')
-    id_brevet = models.OneToOneField(Brevet, on_delete=models.SET_NULL, null=True, blank=True, db_column='id_brevet',  related_name="demande")
+    id        = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, db_column='id', related_name='demandes')
+    id_brevet = models.OneToOneField(Brevet, on_delete=models.SET_NULL, null=True, blank=True, db_column='id_brevet', related_name="demande")
 
     def __str__(self):
         return f"{self.id_demande} - {self.titre}"

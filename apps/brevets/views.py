@@ -38,11 +38,25 @@ class DemandeBrevetViewSet(viewsets.ModelViewSet):
         return DemandeBrevet.objects.filter(id=user)
 
     def perform_create(self, serializer):
-        demande = serializer.save(id=self.request.user)
+        user = self.request.user
+        demande = serializer.save(id=user)
+
+        # Nom complet de l'agent
+        nom_complet = f"{user.prenom} {user.nom}".strip() if hasattr(user, 'prenom') and hasattr(user, 'nom') else user.username
+
+        # Notif à l'agent
         Notifications.objects.create(
-            id=self.request.user,
+            id=user,
             message=f"Votre demande '{demande.titre}' a ete creee."
         )
+
+        # Notif à tous les responsables
+        responsables = Utilisateur.objects.filter(groups__name__iexact="responsable")
+        for resp in responsables:
+            Notifications.objects.create(
+                id=resp,
+                message=f"Nouvelle demande '{demande.titre}' soumise par {nom_complet}."
+            )
 
     @action(detail=True, methods=['post'])
     def valider_demande(self, request, pk=None):
@@ -102,6 +116,7 @@ class DeposantViewSet(viewsets.ModelViewSet):
 
         return Deposant.objects.filter(id_demande__id=user)
 
+
 class InventeurViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
     queryset = Inventeur.objects.all()
@@ -127,30 +142,29 @@ class BrevetViewSet(viewsets.ModelViewSet):
     queryset = Brevet.objects.all()
     serializer_class = BrevetSerializer
 
-
     def get_queryset(self):
         user = self.request.user
 
         if user.is_staff or user.is_superuser:
             return Brevet.objects.all()
 
-        if user.groups.filter(name="responsable").exists():
+        if has_group(user, "responsable"):
             return Brevet.objects.all()
 
-        if user.groups.filter(name="directeur").exists():
-            return Brevet.objects.all()
-        
-        if user.groups.filter(name="agent").exists():
+        if has_group(user, "directeur"):
             return Brevet.objects.all()
 
-        return Brevet.objects.filter(id_id=user)
+        if has_group(user, "agent"):
+            return Brevet.objects.filter(id=user)  # ← seulement ses brevets
+
+        return Brevet.objects.filter(id=user)
 
     def _can_manage_brevet(self, user):
         return (
             user.is_staff
             or user.is_superuser
-            or user.groups.filter(name="agent").exists()
-             or user.groups.filter(name="responsable").exists()
+            or has_group(user, "agent")
+            or has_group(user, "responsable")
         )
 
     def create(self, request, *args, **kwargs):
@@ -159,7 +173,6 @@ class BrevetViewSet(viewsets.ModelViewSet):
                 {"error": "Seul un agent peut ajouter un brevet manuellement."},
                 status=status.HTTP_403_FORBIDDEN
             )
-
         return super().create(request, *args, **kwargs)
 
     def update(self, request, *args, **kwargs):
@@ -168,7 +181,6 @@ class BrevetViewSet(viewsets.ModelViewSet):
                 {"error": "Seul un agent peut modifier un brevet."},
                 status=status.HTTP_403_FORBIDDEN
             )
-
         return super().update(request, *args, **kwargs)
 
     def partial_update(self, request, *args, **kwargs):
@@ -177,7 +189,6 @@ class BrevetViewSet(viewsets.ModelViewSet):
                 {"error": "Seul un agent peut modifier un brevet."},
                 status=status.HTTP_403_FORBIDDEN
             )
-
         return super().partial_update(request, *args, **kwargs)
 
     def destroy(self, request, *args, **kwargs):
@@ -186,37 +197,30 @@ class BrevetViewSet(viewsets.ModelViewSet):
                 {"error": "Seul un agent peut supprimer un brevet."},
                 status=status.HTTP_403_FORBIDDEN
             )
-
         return super().destroy(request, *args, **kwargs)
 
     def perform_create(self, serializer):
+        # ← corrigé : le bloc try/except était mal indenté avant
         brevet = serializer.save(id=self.request.user)
-    try:
-        user = serializer.save()
-        group = Group.objects.get(name="Agent")
-        user.groups.add(group)
-        if brevet.demande:
-            Notifications.objects.create(
-                id=brevet.demande.id_demande,
-                message=f"Un brevet a ete ajoute manuellement pour votre demande '{brevet.id_demande.titre}'."
-            )
-    except Exception:
-        pass
-    
+        try:
+            if brevet.demande:
+                Notifications.objects.create(
+                    id=brevet.demande.id,
+                    message=f"Un brevet a ete ajoute manuellement pour votre demande '{brevet.demande.titre}'."
+                )
+        except Exception:
+            pass
+
     @action(detail=False, methods=['get'], url_path='demandes-disponibles')
     def demandes_disponibles(self, request):
         user = request.user
 
-        if (user.is_staff or user.is_superuser or
-                user.groups.filter(name="responsable").exists()):
-            # responsable/admin → toutes les demandes validées sans brevet
+        if (user.is_staff or user.is_superuser or has_group(user, "responsable")):
             demandes = DemandeBrevet.objects.filter(
-               id_brevet__isnull=True,
+                id_brevet__isnull=True,
                 statut='valider'
             )
         else:
-            # agent → uniquement SES demandes validées sans brevet
-            # id_id car Django génère ce nom pour une FK nommée "id"
             demandes = DemandeBrevet.objects.filter(
                 brevet__isnull=True,
                 statut='valider',
